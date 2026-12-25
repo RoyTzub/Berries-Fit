@@ -84,6 +84,7 @@ form.row { display: flex; }
 .list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: start; }
 .list > :last-child, .session > .line:last-child { border-bottom: 0; }
+.line-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); } .line-row .line { border: 0; flex: 1; min-width: 0; } .line-row .ib { color: var(--soft); }
 .line b, .line small { display: block; } .line b { font-weight: 700; }
 .line > .icon { width: 18px; color: var(--soft); }
 [dir=auto] { text-align: start; }

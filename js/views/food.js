@@ -19,6 +19,13 @@ export function photoPicker(ctx, label, camera, kind = 'quiet') {
   return h('span', { class: 'pick' }, file, button(label, () => file.click(), { kind, ico: camera ? 'camera' : 'image' }));
 }
 
+async function deleteMeal(store, meal) {
+  await store.remove('meal', meal.id);
+  toast(`הארוחה "${meal.name}" נמחקה`, guard(() => store.save('meal', meal)));
+  // התמונה נמחקת רק אחרי שעבר הזמן לביטול
+  setTimeout(() => { if (!store.get('meal', meal.id)) store.db.dropPhoto(meal.id).catch(console.error); }, 8000);
+}
+
 export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
   const src = rec ?? preset ?? {};
   const [key, saved] = await Promise.all([store.db.local('geminiKey'), rec && store.db.photo(rec.id)]);
@@ -80,7 +87,7 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
     h('div', { class: 'grid2' }, MACROS.map(([k, label]) => field(label, boxes[k]))),
     field('פירוט', note), field('שעה', time),
     h('div', { class: 'row' }, h('button', { class: 'btn primary' }, 'שמירה'),
-      rec && button('מחיקה', guard(async () => { await store.remove('meal', rec.id); d.close(); toast('הארוחה נמחקה', guard(() => store.save('meal', rec))); }), { kind: 'quiet danger-text' }))));
+      rec && button('מחיקת הארוחה', guard(async () => { d.close(); await deleteMeal(store, rec); }), { kind: 'quiet danger-text' }))));
   d.addEventListener('close', () => url && URL.revokeObjectURL(url));
   if (photo && key) estimate();
 }
@@ -110,8 +117,9 @@ export function foodView(ctx) {
       meals.length ? h('div', { class: 'list' }, meals.map((m) => {
         const thumb = h('span', { class: 'thumb' }, icon('food'));
         store.db.photo(m.id).then((b) => { if (b) { const u = URL.createObjectURL(b); thumb.replaceChildren(h('img', { src: u, alt: '', onload: () => URL.revokeObjectURL(u) })); } });
-        return h('button', { type: 'button', class: 'line', onclick: guard(() => mealSheet(ctx, { rec: m })) }, thumb,
-          h('span', { class: 'grow' }, h('b', { dir: 'auto' }, m.name), h('small', null, m.time)), h('span', null, `${num(m.kcal ?? 0, 0)} קק"ל`));
+        return h('div', { class: 'line-row' }, h('button', { type: 'button', class: 'line', onclick: guard(() => mealSheet(ctx, { rec: m })) }, thumb,
+          h('span', { class: 'grow' }, h('b', { dir: 'auto' }, m.name), h('small', null, m.time)), h('span', null, `${num(m.kcal ?? 0, 0)} קק"ל`)),
+          iconButton('trash', `מחיקת הארוחה ${m.name}`, guard(() => deleteMeal(store, m))));
       })) : h('p', { class: 'muted' }, 'עוד לא נרשמו ארוחות ביום הזה.')),
     recent.size > 0 && h('section', { class: 'card' }, h('h2', null, 'שוב אותה ארוחה'),
       h('div', { class: 'chips' }, [...recent.values()].map((m) => h('button', { type: 'button', class: 'chip', onclick: guard(() => mealSheet(ctx, { preset: m })) }, `${m.name}, ${num(m.kcal ?? 0, 0)}`))))];
