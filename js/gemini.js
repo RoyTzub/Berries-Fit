@@ -43,7 +43,7 @@ export async function estimateMeal({ key, photo, text }) {
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     throw new Error(res.status === 429 ? 'נגמרה המכסה החינמית לעכשיו. אפשר לנסות מאוחר יותר או להזין ידנית'
-      : [400, 401, 403].includes(res.status) ? `Gemini דחה את הבקשה. כדאי לבדוק את המפתח בהגדרות. ${body?.error?.message ?? ''}`
+      : [400, 401, 403].includes(res.status) ? `Gemini דחה את הבקשה. כדאי לבדוק את המפתח בפרופיל. ${body?.error?.message ?? ''}`
       : `שירות ההערכה לא זמין כרגע (${res.status}). אפשר להזין ידנית`);
   }
   const out = (body?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
@@ -58,4 +58,12 @@ export function parseEstimate(text) {
     name: String(i.name ?? ''), grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat), fiber: pos(i.fiber) }));
   if (!items.length) throw new Error('לא זיהיתי אוכל בתמונה. אפשר לנסות תמונה אחרת או להוסיף תיאור');
   return { name: String(r.name || 'ארוחה'), items, comment: String(r.comment ?? '') };
+}
+
+/** בודק שהמפתח מתקבל, בלי לשלוח מידע ובלי לנצל מכסה של הערכות. */
+export async function checkKey(key) {
+  let res;
+  try { res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20e3) }); }
+  catch { throw new Error('אין חיבור לאינטרנט, אי אפשר לבדוק את המפתח כרגע'); }
+  if (!res.ok) throw new Error([400, 401, 403].includes(res.status) ? 'גוגל לא קיבלה את המפתח. כדאי להעתיק אותו שוב' : `הבדיקה נכשלה (${res.status}). אפשר לנסות שוב`);
 }

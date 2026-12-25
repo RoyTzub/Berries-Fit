@@ -57,7 +57,7 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
     } catch (e) { status.textContent = e.message; } finally { ask.disabled = false; }
   });
   const ask = key ? button(photo ? 'הערכה מחדש' : 'הערכת קלוריות לפי התיאור', estimate, { kind: 'quiet' })
-    : button('הפעלת הערכה אוטומטית', () => { d.close(); go('settings'); }, { kind: 'quiet' });
+    : button('הפעלת הערכה אוטומטית', () => { d.close(); go('profile'); }, { kind: 'quiet' });
 
   const submit = guard(async (e) => {
     e.preventDefault();

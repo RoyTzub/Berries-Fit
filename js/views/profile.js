@@ -2,8 +2,10 @@ import { h, field, input, numInput, select, readNum, toast, guard, num } from '.
 import { ACTIVITY, PACE, dailyTarget, goalTooLow, weekAverage } from '../calc.js';
 import { today } from '../dates.js';
 import { profiles } from '../db.js';
+import { geminiCard, sheetsCard } from './connections.js';
 
-export function profileView({ store, profile, rerender }) {
+export function profileView(ctx) {
+  const { store, profile, rerender } = ctx;
   const p = store.profile(), year = new Date().getFullYear();
   const name = input({ value: profile.name, required: true, maxLength: 40 });
   const birthYear = numInput(p.birthYear, { inputMode: 'numeric', placeholder: 'למשל 1985' }), height = numInput(p.height, { placeholder: 'למשל 175' });
@@ -44,5 +46,6 @@ export function profileView({ store, profile, rerender }) {
       field('משקל יעד (ק"ג)', goal), field('רמת פעילות', activity), field('קצב ירידה', pace),
       field('יעד קלוריות ידני', manual, 'לא חובה, מחליף את החישוב'),
       h('button', { class: 'btn primary' }, 'שמירת הפרופיל')),
-      h('p', { class: 'muted' }, 'החישוב הוא הערכה כללית ואינו ייעוץ רפואי.'))];
+      h('p', { class: 'muted' }, 'החישוב הוא הערכה כללית ואינו ייעוץ רפואי.')),
+    geminiCard(ctx), sheetsCard(ctx)];
 }

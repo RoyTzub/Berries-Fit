@@ -3,7 +3,6 @@ import { toISO } from '../dates.js';
 import { TYPES } from '../schema.js';
 import { profiles } from '../db.js';
 import { loadSql, readFitNotes, importFitNotes } from '../fitnotes.js';
-import { googleReady } from '../sheets.js';
 
 const filePick = (label, accept, fn, kind = 'quiet') => {
   const f = h('input', { type: 'file', accept, hidden: true, onchange: guard(async () => { const x = f.files[0]; f.value = ''; if (x) await fn(x); }) });
@@ -41,7 +40,7 @@ async function restore(store, file) {
 }
 
 export function settingsView(ctx) {
-  const { store, profile, local, runSync, switchProfile } = ctx;
+  const { store, profile, switchProfile } = ctx;
   const rest = numInput(store.setting('restSeconds', 60), { inputMode: 'numeric' });
   const saveRest = guard(async (e) => {
     e.preventDefault();
@@ -49,20 +48,8 @@ export function settingsView(ctx) {
     if (!(v >= 0 && v <= 900)) return toast('זמן המנוחה צריך להיות עד 900 שניות');
     await store.setSetting('restSeconds', v); toast('נשמר');
   });
-  const key = input({ type: 'password', value: local.geminiKey ?? '', placeholder: 'המפתח', ariaLabel: 'מפתח Gemini' });
   const others = profiles.list().filter((x) => x.id !== profile.id);
   return [h('h1', null, 'הגדרות'),
-    h('section', { class: 'card' }, h('h2', null, 'גיבוי בגוגל שיטס'),
-      googleReady() ? [
-        h('p', null, profile.email ? `מחובר לחשבון ${profile.email}.` : 'הנתונים יישמרו בגיליון חדש בחשבון הגוגל שלך. לאפליקציה אין גישה לקבצים אחרים.',
-          local.lastSync && ` סונכרן לאחרונה: ${new Date(local.lastSync).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}.`),
-        h('div', { class: 'row' }, button(profile.email ? 'סנכרון עכשיו' : 'חיבור לגוגל', runSync, { kind: 'primary', ico: 'sync' }),
-          profile.sheetId && h('a', { class: 'btn quiet', href: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(profile.sheetId)}`, target: '_blank', rel: 'noopener' }, 'פתיחת הגיליון')),
-      ] : h('p', { class: 'muted' }, 'החיבור לגוגל עוד לא הוגדר באפליקציה. בינתיים הנתונים נשמרים בטלפון, וכדאי להוריד קובץ גיבוי.')),
-    h('section', { class: 'card' }, h('h2', null, 'הערכת קלוריות מתמונה'),
-      h('p', null, 'צריך מפתח חינמי של Gemini. ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'יצירת מפתח'), '. המפתח נשמר רק בטלפון הזה.'),
-      h('p', { class: 'muted' }, 'במסלול החינמי גוגל רשאית להשתמש בתמונות ובתיאורים לשיפור המוצרים שלה.'),
-      h('form', { class: 'row', onsubmit: guard(async (e) => { e.preventDefault(); await store.db.setLocal('geminiKey', key.value.trim() || undefined); local.geminiKey = key.value.trim(); toast(key.value.trim() ? 'המפתח נשמר' : 'המפתח הוסר'); }) }, key, h('button', { class: 'btn quiet' }, 'שמירה'))),
     h('section', { class: 'card' }, h('h2', null, 'ייבוא מ-FitNotes'), h('p', null, 'ב-FitNotes: הגדרות, גיבוי, ואז שמירת הקובץ בטלפון. אפשר לייבא שוב בכל פעם, ורק מה שחדש יתווסף.'), importButton(ctx)),
     h('section', { class: 'card' }, h('h2', null, 'מנוחה בין סטים'), h('form', { class: 'row', onsubmit: saveRest }, field('שניות', rest, '0 מבטל את הטיימר'), h('button', { class: 'btn quiet' }, 'שמירה'))),
     h('section', { class: 'card' }, h('h2', null, 'קובץ גיבוי'), h('p', { class: 'muted' }, 'כולל את כל הנתונים חוץ מהתמונות.'),
