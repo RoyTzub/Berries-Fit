@@ -16,6 +16,7 @@ export const importButton = ({ store }, kind) => filePick('בחירת קובץ �
   toast('מייבא…');
   const [SQL, buf] = await Promise.all([loadSql(), file.arrayBuffer()]);
   const a = await importFitNotes(store, readFitNotes(SQL, new Uint8Array(buf)));
+  document.querySelector('.toast')?.remove();
   const total = a.set + a.weight + a.exercise + a.measure;
   sheet(total ? 'הייבוא הושלם' : 'הכול כבר מעודכן', h('p', null, total
     ? `נוספו ${num(a.set, 0)} סטים, ${num(a.weight, 0)} שקילות, ${num(a.exercise, 0)} תרגילים ו-${num(a.measure, 0)} מדידות גוף.` : 'אין בקובץ נתונים חדשים.'));
