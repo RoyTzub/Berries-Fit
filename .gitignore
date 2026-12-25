@@ -1,0 +1,7 @@
+node_modules/
+# מידע אישי לעולם לא נכנס למאגר
+*.fitnotes
+*.sqlite
+*.db
+berries-backup*.json
+.env*
