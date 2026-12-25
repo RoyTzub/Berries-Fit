@@ -52,8 +52,27 @@ export const goalTooLow = (goal, height) => !!goal && !!height && goal / (height
 
 export const sumMeals = (meals) => meals.reduce((s, m) => ({
   kcal: s.kcal + (m.kcal || 0), protein: s.protein + (m.protein || 0),
-  carbs: s.carbs + (m.carbs || 0), fat: s.fat + (m.fat || 0),
-}), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+  carbs: s.carbs + (m.carbs || 0), fat: s.fat + (m.fat || 0), fiber: s.fiber + (m.fiber || 0),
+}), { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
+
+/** גבולות התקופה שמכילה את date: יום, שבוע מראשון עד שבת, או חודש. */
+export function periodOf(kind, date) {
+  if (kind === 'week') { const from = weekStart(date); return { from, to: addDays(from, 6), days: 7 }; }
+  if (kind === 'month') {
+    const [y, m] = date.split('-').map(Number), days = new Date(y, m, 0).getDate();
+    return { from: `${date.slice(0, 8)}01`, to: `${date.slice(0, 8)}${days}`, days };
+  }
+  return { from: date, to: date, days: 1 };
+}
+
+/** צריכה מול יעד בתקופה. הממוצע מחושב רק על ימים שבהם נרשמו ארוחות. */
+export function periodIntake(meals, target, kind, date, now) {
+  const p = periodOf(kind, date), inside = meals.filter((m) => m.date >= p.from && m.date <= p.to), sum = sumMeals(inside);
+  const logged = new Set(inside.map((m) => m.date)).size, end = p.to < now ? p.to : now;
+  return { ...p, sum, logged, elapsed: Math.max(0, diffDays(end, p.from) + 1),
+    average: logged ? { kcal: sum.kcal / logged, protein: sum.protein / logged } : null,
+    target: target && { kcal: target.kcal * p.days, protein: (target.protein ?? 0) * p.days } };
+}
 
 /** סטים של אימון קודם באותו תרגיל, לפני date. */
 export function previousSession(sets, date) {

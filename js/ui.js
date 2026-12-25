@@ -16,6 +16,7 @@ const ICONS = {
   home: 'M3 11l9-8 9 8M5 9.5V21h14V9.5', train: 'M2 12h2M20 12h2M6 7v10M18 7v10M9 5v14M15 5v14M9 12h6', food: 'M7 3v7a2 2 0 0 0 4 0V3M9 12v9M17 3c-2 1-3 4-3 7 0 2 1 3 3 3zM17 13v8',
   chart: 'M3 17l6-6 4 4 8-9M3 21h18', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', camera: 'M3 8h4l2-3h6l2 3h4v12H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M16 9.5h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', back: 'M9 5l7 7-7 7', next: 'M15 5l-7 7 7 7', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.5-6 8-6s8 2 8 6',
   sync: 'M20 11a8 8 0 0 0-14-5L3 9M3 4v5h5M4 13a8 8 0 0 0 14 5l3-3M21 20v-5h-5', pen: 'M4 20l1-5L16 4l4 4L9 19z', x: 'M6 6l12 12M18 6L6 18',
 };
 export const icon = (name) => h('svg:svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, h('svg:path', { d: ICONS[name] }));

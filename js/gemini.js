@@ -5,13 +5,13 @@ const SCHEMA = {
   type: 'OBJECT', required: ['name', 'items', 'comment'],
   properties: {
     name: { type: 'STRING', description: 'שם קצר לארוחה בעברית' },
-    items: { type: 'ARRAY', items: { type: 'OBJECT', required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'],
-      properties: { name: { type: 'STRING' }, grams: num, kcal: num, protein: num, carbs: num, fat: num } } },
+    items: { type: 'ARRAY', items: { type: 'OBJECT', required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat', 'fiber'],
+      properties: { name: { type: 'STRING' }, grams: num, kcal: num, protein: num, carbs: num, fat: num, fiber: num } } },
     comment: { type: 'STRING', description: 'במשפט אחד: מה הכי לא ודאי בהערכה' },
   },
 };
 const PROMPT = `הערך את הערכים התזונתיים של הארוחה.
-פרט כל רכיב בנפרד: שם בעברית, משקל משוער בגרמים, קלוריות, חלבון, פחמימות ושומן לכמות שבתמונה.
+פרט כל רכיב בנפרד: שם בעברית, משקל משוער בגרמים, קלוריות, חלבון, שומן, פחמימות וסיבים תזונתיים לכמות שבתמונה.
 היעזר בגודל הצלחת והסכו"ם כדי להעריך כמויות. כלול שמן, רטבים ומשקאות שסביר שיש.
 אם אין אוכל, החזר items ריק.`;
 
@@ -55,7 +55,7 @@ export function parseEstimate(text) {
   try { r = JSON.parse(text); } catch { throw new Error('ההערכה חזרה לא תקינה. אפשר לנסות שוב'); }
   const pos = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
   const items = (Array.isArray(r?.items) ? r.items : []).map((i) => ({
-    name: String(i.name ?? ''), grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat) }));
+    name: String(i.name ?? ''), grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat), fiber: pos(i.fiber) }));
   if (!items.length) throw new Error('לא זיהיתי אוכל בתמונה. אפשר לנסות תמונה אחרת או להוסיף תיאור');
   return { name: String(r.name || 'ארוחה'), items, comment: String(r.comment ?? '') };
 }

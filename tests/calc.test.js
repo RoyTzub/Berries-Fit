@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyTarget, goalTooLow, isRecord, movingAverage, previousSession, weekAverage, workoutsPerWeek } from '../js/calc.js';
+import { dailyTarget, goalTooLow, isRecord, movingAverage, periodIntake, previousSession, weekAverage, workoutsPerWeek } from '../js/calc.js';
 import { parseEstimate } from '../js/gemini.js';
 
 const w = [{ date: '2026-01-01', value: 80 }, { date: '2026-01-07', value: 78 }, { date: '2026-01-08', value: 76 }];
@@ -28,6 +28,14 @@ test('שיא ואימון קודם', () => {
 });
 test('ימי אימון בשבוע נספרים פעם אחת ליום', () => {
   assert.deepEqual(workoutsPerWeek(['2026-12-20', '2026-12-20', '2026-12-22', '2026-12-19'], '2026-12-25', 2).map((x) => x.value), [1, 2]);
+});
+test('מונה תקופתי: שבוע מלא, וממוצע רק על ימים רשומים', () => {
+  const meals = [{ date: '2026-12-19', kcal: 999 }, { date: '2026-12-20', kcal: 1500, protein: 100, fiber: 10 }, { date: '2026-12-22', kcal: 1000, protein: 50 }, { date: '2026-12-22', kcal: 700, fiber: 5 }];
+  const r = periodIntake(meals, { kcal: 1800, protein: 120 }, 'week', '2026-12-23', '2026-12-23');
+  assert.deepEqual([r.from, r.to, r.sum.kcal, r.sum.fiber, r.target.kcal, r.target.protein], ['2026-12-20', '2026-12-26', 3200, 15, 12600, 840]);
+  assert.deepEqual([r.logged, r.elapsed, r.average.kcal], [2, 4, 1600]);
+  const feb = periodIntake(meals, null, 'month', '2028-02-10', '2028-03-05');
+  assert.deepEqual([feb.to, feb.days, feb.elapsed, feb.average, feb.target], ['2028-02-29', 29, 29, null, null]);
 });
 test('תשובת הערכה לא תקינה נדחית', () => {
   assert.throws(() => parseEstimate('{')); assert.throws(() => parseEstimate('{"items":[]}'));

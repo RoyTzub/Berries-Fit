@@ -1,10 +1,13 @@
 import { h, button, iconButton, sheet, field, input, numInput, readNum, toast, guard, num, icon } from '../ui.js';
-import { nowTime, today } from '../dates.js';
-import { dailyTarget, sumMeals, weekAverage } from '../calc.js';
+import { nowTime, today, fmtShort } from '../dates.js';
+import { dailyTarget, periodIntake, weekAverage } from '../calc.js';
 import { estimateMeal, shrink } from '../gemini.js';
 import { weekStrip, meter } from './shared.js';
 
-const MACROS = [['kcal', 'קלוריות'], ['protein', 'חלבון (ג)'], ['carbs', 'פחמימות (ג)'], ['fat', 'שומן (ג)']];
+const MACROS = [['kcal', 'קלוריות'], ['protein', 'חלבון (ג)'], ['fat', 'שומן (ג)'], ['carbs', 'פחמימות (ג)'], ['fiber', 'סיבים (ג)']];
+
+const PERIODS = [['day', 'יום'], ['week', 'שבוע'], ['month', 'חודש']];
+let period = 'day';
 
 export function photoPicker(ctx, label, camera, kind = 'quiet') {
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: guard(async () => {
@@ -83,16 +86,25 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
 }
 
 export function foodView(ctx) {
-  const { store, day } = ctx, meals = store.on('meal', day), sum = sumMeals(meals);
+  const { store, day } = ctx, meals = store.on('meal', day);
   const weights = store.list('weight');
   const target = dailyTarget(store.profile(), weekAverage(weights, day) ?? weights.filter((w) => w.date <= day).at(-1)?.value);
+  const t = periodIntake(store.list('meal'), target, period, day, today()), { sum } = t;
+  const left = t.target && t.target.kcal - sum.kcal, one = period === 'day';
   const recent = new Map();
   for (const m of [...store.list('meal')].reverse()) { if (recent.size >= 8) break; if (!recent.has(m.name)) recent.set(m.name, m); }
 
   return [weekStrip(ctx),
-    h('section', { class: 'card' }, h('h2', null, 'סיכום היום'),
-      target ? [meter('קלוריות', sum.kcal, target.kcal, 'קק"ל'), target.protein && meter('חלבון', sum.protein, target.protein, 'ג')] : h('p', null, `${num(sum.kcal, 0)} קלוריות`),
-      h('p', { class: 'muted' }, `פחמימות ${num(sum.carbs, 0)} ג, שומן ${num(sum.fat, 0)} ג`),
+    h('section', { class: 'card' }, h('h2', null, 'יעד מול צריכה'),
+      h('div', { class: 'seg' }, PERIODS.map(([k, label]) => h('button', { type: 'button', ariaPressed: String(period === k), onclick: () => { period = k; ctx.rerender(); } }, label))),
+      !one && h('p', { class: 'muted' }, `${fmtShort(t.from)} עד ${fmtShort(t.to)}`),
+      t.target ? [
+        h('p', { class: 'big' }, h('b', null, num(Math.abs(left), 0)), h('span', null, left >= 0 ? 'קלוריות נשארו' : 'קלוריות מעל היעד')),
+        meter('קלוריות', sum.kcal, t.target.kcal, 'קק"ל'), t.target.protein > 0 && meter('חלבון', sum.protein, t.target.protein, 'ג'),
+      ] : [h('p', null, `נצרכו ${num(sum.kcal, 0)} קלוריות ו-${num(sum.protein, 0)} ג חלבון. כדי לראות יעד צריך למלא פרופיל.`), button('מילוי הפרופיל', () => ctx.go('profile'), { kind: 'quiet' })],
+      h('p', null, `שומן ${num(sum.fat, 0)} ג, פחמימות ${num(sum.carbs, 0)} ג, סיבים ${num(sum.fiber, 0)} ג`),
+      !one && t.average && h('p', null, `ממוצע ליום: ${num(t.average.kcal, 0)} קלוריות ו-${num(t.average.protein, 0)} ג חלבון`, target && `. היעד ליום: ${num(target.kcal, 0)}${target.protein ? ` ו-${target.protein} ג` : ''}`, '.'),
+      !one && t.logged < t.elapsed && h('p', { class: 'muted' }, `נרשמו ארוחות ב-${t.logged} מתוך ${t.elapsed} ימים. ימים בלי רישום לא נכנסים לממוצע, והצריכה האמיתית כנראה גבוהה יותר.`),
       h('div', { class: 'row' }, photoPicker(ctx, 'צילום', true, 'primary'), photoPicker(ctx, 'מהגלריה', false), button('בלי תמונה', guard(() => mealSheet(ctx, {})), { kind: 'quiet', ico: 'pen' }))),
     h('section', { class: 'card' }, h('h2', null, day === today() ? 'הארוחות של היום' : 'ארוחות'),
       meals.length ? h('div', { class: 'list' }, meals.map((m) => {

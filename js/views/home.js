@@ -25,7 +25,7 @@ export function homeView(ctx) {
       h('p', { class: 'big' }, h('b', null, num(Math.abs(left), 0)), h('span', null, left >= 0 ? 'קלוריות נשארו' : 'קלוריות מעל היעד')),
       meter('קלוריות', sum.kcal, target.kcal, 'קק"ל'), target.protein && meter('חלבון', sum.protein, target.protein, 'ג'),
     ] : [h('p', null, sum.kcal ? `נרשמו ${num(sum.kcal, 0)} קלוריות.` : 'כדי לחשב יעד קלוריות יומי חסרים גובה, שנת לידה ומין.'),
-      button('השלמת פרטים', () => go('settings'), { kind: 'quiet' })],
+      button('מילוי הפרופיל', () => go('profile'), { kind: 'quiet' })],
     h('div', { class: 'row' }, photoPicker(ctx, 'צילום ארוחה', true, 'primary'), button('כל הארוחות', () => go('food'), { kind: 'quiet' })));
 
   const trainCard = h('section', { class: 'card' }, h('h2', null, 'אימון'),
