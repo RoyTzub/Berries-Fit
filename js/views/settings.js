@@ -1,24 +1,8 @@
-import { h, button, field, input, numInput, readNum, toast, guard, num, sheet } from '../ui.js';
+import { h, button, field, input, numInput, readNum, toast, guard, num } from '../ui.js';
 import { toISO } from '../dates.js';
 import { TYPES } from '../schema.js';
 import { profiles } from '../db.js';
-import { loadSql, readFitNotes, importFitNotes } from '../fitnotes.js';
-
-const filePick = (label, accept, fn, kind = 'quiet') => {
-  const f = h('input', { type: 'file', accept, hidden: true, onchange: guard(async () => { const x = f.files[0]; f.value = ''; if (x) await fn(x); }) });
-  return h('span', { class: 'pick' }, f, button(label, () => f.click(), { kind }));
-};
-
-/** Android לא מזהה את הסיומת fitnotes, ולכן אין סינון לפי סוג קובץ. */
-export const importButton = ({ store }, kind) => filePick('בחירת קובץ גיבוי', '', async (file) => {
-  toast('מייבא…');
-  const [SQL, buf] = await Promise.all([loadSql(), file.arrayBuffer()]);
-  const a = await importFitNotes(store, readFitNotes(SQL, new Uint8Array(buf)));
-  document.querySelector('.toast')?.remove();
-  const total = a.set + a.weight + a.exercise + a.measure;
-  sheet(total ? 'הייבוא הושלם' : 'הכול כבר מעודכן', h('p', null, total
-    ? `נוספו ${num(a.set, 0)} סטים, ${num(a.weight, 0)} שקילות, ${num(a.exercise, 0)} תרגילים ו-${num(a.measure, 0)} מדידות גוף.` : 'אין בקובץ נתונים חדשים.'));
-}, kind);
+import { filePick } from './import.js';
 
 function backup(store, profile) {
   const data = Object.fromEntries(Object.keys(TYPES).map((t) => [t, [...store.raw(t).values()]]));
@@ -50,7 +34,6 @@ export function settingsView(ctx) {
   });
   const others = profiles.list().filter((x) => x.id !== profile.id);
   return [h('h1', null, 'הגדרות'),
-    h('section', { class: 'card' }, h('h2', null, 'ייבוא מ-FitNotes'), h('p', null, 'ב-FitNotes: הגדרות, גיבוי, ואז שמירת הקובץ בטלפון. אפשר לייבא שוב בכל פעם, ורק מה שחדש יתווסף.'), importButton(ctx)),
     h('section', { class: 'card' }, h('h2', null, 'מנוחה בין סטים'), h('form', { class: 'row', onsubmit: saveRest }, field('שניות', rest, '0 מבטל את הטיימר'), h('button', { class: 'btn quiet' }, 'שמירה'))),
     h('section', { class: 'card' }, h('h2', null, 'קובץ גיבוי'), h('p', { class: 'muted' }, 'כולל את כל הנתונים חוץ מהתמונות.'),
       h('div', { class: 'row' }, button('הורדת גיבוי', () => backup(store, profile), { kind: 'quiet' }), filePick('שחזור מגיבוי', '.json,application/json', (f) => restore(store, f)))),

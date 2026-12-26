@@ -8,7 +8,7 @@ import { trainView, exerciseView } from './views/train.js';
 import { foodView } from './views/food.js';
 import { profileView } from './views/profile.js';
 import { progressView } from './views/progress.js';
-import { settingsView, importButton } from './views/settings.js';
+import { settingsView } from './views/settings.js';
 
 const TABS = [['', 'היום', 'home'], ['train', 'אימון', 'train'], ['food', 'אוכל', 'food'], ['progress', 'התקדמות', 'chart']];
 const app = document.getElementById('app');
@@ -69,14 +69,13 @@ async function start() {
     const path = decodeURIComponent(location.hash.replace(/^#\/?/, '')), y = scrollY, same = app.dataset.path === path;
     const view = path.startsWith('ex/') ? exerciseView(ctx, path.slice(3)) : ({ train: trainView, food: foodView, progress: progressView, profile: profileView, settings: settingsView }[path] ?? homeView)(ctx);
     const tab = path.startsWith('ex/') ? 'train' : path;
-    const empty = path === '' && !store.list('weight').length && !store.list('set').length;
     app.dataset.path = path;
     app.replaceChildren(
       h('header', { class: 'top' }, logo(), h('span', { class: 'grow' }),
         googleReady() && ctx.profile.email && (local.dirty || syncing) && h('button', { type: 'button', class: 'chip', disabled: syncing, onclick: runSync }, icon('sync'), syncing ? 'מסנכרן…' : 'יש מה לסנכרן'),
         h('a', { href: '#/profile', class: 'ib', ariaLabel: `הפרופיל של ${ctx.profile.name}`, ...(path === 'profile' && { ariaCurrent: 'page' }) }, icon('user')),
         h('a', { href: '#/settings', class: 'ib', ariaLabel: 'הגדרות', ...(path === 'settings' && { ariaCurrent: 'page' }) }, icon('gear'))),
-      h('main', null, empty && h('section', { class: 'card hello' }, h('h2', null, 'יש לך היסטוריה ב-FitNotes?'), h('p', null, 'אפשר להעביר לכאן את כל האימונים והשקילות מקובץ הגיבוי.'), importButton(ctx, 'primary')), ...view.filter(Boolean)),
+      h('main', null, ...view.filter(Boolean)),
       h('nav', { ariaLabel: 'ניווט ראשי' }, TABS.map(([p, label, ico]) => h('a', { href: `#/${p}`, ...(p === tab && { ariaCurrent: 'page' }) }, icon(ico), label))));
     scrollTo(0, same ? y : 0);
   }

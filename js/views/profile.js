@@ -3,6 +3,7 @@ import { ACTIVITY, PACE, dailyTarget, goalTooLow, weekAverage } from '../calc.js
 import { today } from '../dates.js';
 import { profiles } from '../db.js';
 import { geminiCard, sheetsCard } from './connections.js';
+import { importCard } from './import.js';
 
 export function profileView(ctx) {
   const { store, profile, rerender } = ctx;
@@ -47,5 +48,5 @@ export function profileView(ctx) {
       field('יעד קלוריות ידני', manual, 'לא חובה, מחליף את החישוב'),
       h('button', { class: 'btn primary' }, 'שמירת הפרופיל')),
       h('p', { class: 'muted' }, 'החישוב הוא הערכה כללית ואינו ייעוץ רפואי.')),
-    geminiCard(ctx), sheetsCard(ctx)];
+    geminiCard(ctx), sheetsCard(ctx), importCard(ctx)];
 }
