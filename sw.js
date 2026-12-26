@@ -1,5 +1,5 @@
 // רשת קודם, עותק שמור כשאין רשת. כך עדכון שעלה ל-GitHub מופיע מיד.
-const CACHE = 'berries-v3';
+const CACHE = 'berries-v4';
 const SHELL = ['./', 'css/app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'vendor/sql-wasm.js', 'vendor/sql-wasm-browser.wasm',
   'fonts/fredoka-hebrew-wght-normal.woff2', 'fonts/fredoka-latin-wght-normal.woff2', 'fonts/assistant-hebrew-wght-normal.woff2', 'fonts/assistant-latin-wght-normal.woff2',
   ...['config', 'dates', 'calc', 'schema', 'merge', 'db', 'store', 'fitnotes', 'sheets', 'gemini', 'ui', 'charts', 'rest', 'main',

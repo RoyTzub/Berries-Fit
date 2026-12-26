@@ -1,6 +1,8 @@
-import { GEMINI_MODEL } from './config.js';
+import { GEMINI_FALLBACK, GEMINI_MODEL } from './config.js';
 
-const num = { type: 'NUMBER' };
+// מספרים מבוקשים כטקסט בכוונה: בשדות מספר Gemini נתקע לפעמים ברצף ספרות
+// אינסופי, וזה מאט את התשובה ומחזיר JSON קטוע.
+const num = { type: 'STRING', description: 'מספר שלם בספרות בלבד, למשל 120' };
 const SCHEMA = {
   type: 'OBJECT', required: ['name', 'items', 'comment'],
   properties: {
@@ -29,31 +31,48 @@ const base64 = (blob) => new Promise((ok, no) => {
   r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(r.error); r.readAsDataURL(blob);
 });
 
-export async function estimateMeal({ key, photo, text }) {
+const RETRY = Symbol('retry');
+const fail = (message, retry = false) => Object.assign(new Error(message), { [RETRY]: retry });
+
+async function ask(model, key, parts, ms) {
+  let res, body;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ parts }], generationConfig: {
+        responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'LOW' } } }),
+      signal: AbortSignal.timeout(ms),
+    });
+    body = await res.json();
+  } catch (e) {
+    if (e.name === 'TimeoutError') throw fail('ההערכה לקחה יותר מדי זמן. אפשר לנסות שוב או להזין ידנית', true);
+    if (!res) throw fail('אין חיבור לאינטרנט. אפשר להזין ידנית');
+  }
+  if (!res.ok) {
+    if (res.status === 429) throw fail('נגמרה המכסה החינמית לעכשיו. אפשר לנסות מאוחר יותר או להזין ידנית', true);
+    if ([400, 401, 403].includes(res.status)) throw fail(`Gemini דחה את הבקשה. כדאי לבדוק את המפתח בפרופיל. ${body?.error?.message ?? ''}`);
+    throw fail(`השירות של גוגל עמוס כרגע (${res.status}). אפשר לנסות שוב או להזין ידנית`, true);
+  }
+  const c = body?.candidates?.[0];
+  if (!c || c.finishReason && c.finishReason !== 'STOP') throw fail(`Gemini לא השלים את ההערכה (${c?.finishReason ?? body?.promptFeedback?.blockReason ?? 'תשובה ריקה'}). אפשר לנסות שוב או להזין ידנית`, true);
+  return parseEstimate((c.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''));
+}
+
+/** שני ניסיונות לכל היותר: המודל הראשי, ואם נתקע או נכשל, המודל המהיר. */
+export async function estimateMeal({ key, photo, text, onRetry }) {
   const parts = [{ text: PROMPT + (text ? `\nתיאור מהמשתמש: ${text}` : '') }];
   if (photo) parts.unshift({ inline_data: { mime_type: 'image/jpeg', data: await base64(photo) } });
-  let res;
-  try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA } }),
-      signal: AbortSignal.timeout(90e3),
-    });
-  } catch (e) { throw new Error(e.name === 'TimeoutError' ? 'ההערכה לקחה יותר מדי זמן. אפשר לנסות שוב' : 'אין חיבור לאינטרנט. אפשר להזין ידנית'); }
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(res.status === 429 ? 'נגמרה המכסה החינמית לעכשיו. אפשר לנסות מאוחר יותר או להזין ידנית'
-      : [400, 401, 403].includes(res.status) ? `Gemini דחה את הבקשה. כדאי לבדוק את המפתח בפרופיל. ${body?.error?.message ?? ''}`
-      : `שירות ההערכה לא זמין כרגע (${res.status}). אפשר להזין ידנית`);
+  try { return await ask(GEMINI_MODEL, key, parts, 25e3); } catch (e) {
+    if (!e[RETRY]) throw e;
+    onRetry?.();
+    return ask(GEMINI_FALLBACK, key, parts, 30e3);
   }
-  const out = (body?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
-  return parseEstimate(out);
 }
 
 export function parseEstimate(text) {
   let r;
-  try { r = JSON.parse(text); } catch { throw new Error('ההערכה חזרה לא תקינה. אפשר לנסות שוב'); }
-  const pos = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+  try { r = JSON.parse(text); } catch { throw fail('ההערכה חזרה פגומה. אפשר לנסות שוב או להזין ידנית', true); }
+  const pos = (v) => { const n = parseFloat(String(v).replaceAll(',', '')); return n > 0 && n < 10000 ? Math.round(n) : 0; };
   const items = (Array.isArray(r?.items) ? r.items : []).map((i) => ({
     name: String(i.name ?? ''), grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat), fiber: pos(i.fiber) }));
   if (!items.length) throw new Error('לא זיהיתי אוכל בתמונה. אפשר לנסות תמונה אחרת או להוסיף תיאור');
