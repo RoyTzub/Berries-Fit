@@ -58,10 +58,10 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
     if (!photo && !text) return toast('צריך לכתוב מה אכלת');
     ask.disabled = true; status.textContent = 'מעריך את הארוחה, זה לוקח כמה שניות…';
     try {
-      const r = await estimateMeal({ key, photo: pic, text, onRetry: () => { status.textContent = 'זה לוקח יותר מהרגיל, מנסה דרך מהירה יותר…'; } });
+      const r = await estimateMeal({ key, photo: pic, text, onRetry: (n) => { status.textContent = `לא התקבלה תשובה טובה, ניסיון ${n} מתוך 3…`; } });
       items = r.items; name.value ||= r.name; recount(); drawItems();
       status.textContent = `זו הערכה. ${r.comment}`;
-    } catch (e) { status.textContent = e.message; } finally { ask.disabled = false; }
+    } catch (e) { status.textContent = `${e.message}${photo ? ' התמונה תישמר עם הארוחה.' : ''}`; } finally { ask.disabled = false; }
   });
   const ask = key ? button(photo ? 'הערכה מחדש' : 'הערכת קלוריות לפי התיאור', estimate, { kind: 'quiet' })
     : button('הפעלת הערכה אוטומטית', () => { d.close(); go('profile'); }, { kind: 'quiet' });

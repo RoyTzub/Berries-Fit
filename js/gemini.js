@@ -1,4 +1,4 @@
-import { GEMINI_FALLBACK, GEMINI_MODEL } from './config.js';
+import { GEMINI_MODELS } from './config.js';
 
 // מספרים מבוקשים כטקסט בכוונה: בשדות מספר Gemini נתקע לפעמים ברצף ספרות
 // אינסופי, וזה מאט את התשובה ומחזיר JSON קטוע.
@@ -32,7 +32,8 @@ const base64 = (blob) => new Promise((ok, no) => {
 });
 
 const RETRY = Symbol('retry');
-const fail = (message, retry = false) => Object.assign(new Error(message), { [RETRY]: retry });
+// code מופיע בסוף הודעת השגיאה, כדי שאפשר יהיה להבין מצילום מסך מה קרה בכל מודל
+const fail = (message, code) => Object.assign(new Error(message), { code, [RETRY]: !!code });
 
 async function ask(model, key, parts, ms) {
   let res, body;
@@ -45,33 +46,37 @@ async function ask(model, key, parts, ms) {
     });
     body = await res.json();
   } catch (e) {
-    if (e.name === 'TimeoutError') throw fail('ההערכה לקחה יותר מדי זמן. אפשר לנסות שוב או להזין ידנית', true);
+    if (e.name === 'TimeoutError') throw fail('ההערכה לקחה יותר מדי זמן. אפשר לנסות שוב או להזין ידנית', 'איטי');
     if (!res) throw fail('אין חיבור לאינטרנט. אפשר להזין ידנית');
   }
   if (!res.ok) {
-    if (res.status === 429) throw fail('נגמרה המכסה החינמית לעכשיו. אפשר לנסות מאוחר יותר או להזין ידנית', true);
+    if (res.status === 429) throw fail('נגמרה המכסה החינמית לעכשיו. אפשר לנסות מאוחר יותר או להזין ידנית', '429');
     if ([400, 401, 403].includes(res.status)) throw fail(`Gemini דחה את הבקשה. כדאי לבדוק את המפתח בפרופיל. ${body?.error?.message ?? ''}`);
-    throw fail(`השירות של גוגל עמוס כרגע (${res.status}). אפשר לנסות שוב או להזין ידנית`, true);
+    throw fail(`השירות של גוגל לא זמין כרגע. אפשר לנסות שוב או להזין ידנית`, String(res.status));
   }
   const c = body?.candidates?.[0];
-  if (!c || c.finishReason && c.finishReason !== 'STOP') throw fail(`Gemini לא השלים את ההערכה (${c?.finishReason ?? body?.promptFeedback?.blockReason ?? 'תשובה ריקה'}). אפשר לנסות שוב או להזין ידנית`, true);
+  if (!c || c.finishReason && c.finishReason !== 'STOP') throw fail('Gemini לא השלים את ההערכה. אפשר לנסות שוב או להזין ידנית', c?.finishReason ?? body?.promptFeedback?.blockReason ?? 'ריק');
   return parseEstimate((c.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''));
 }
 
-/** שני ניסיונות לכל היותר: המודל הראשי, ואם נתקע או נכשל, המודל המהיר. */
+/** מנסה את המודלים לפי הסדר, עד שאחד מחזיר תשובה תקינה. */
 export async function estimateMeal({ key, photo, text, onRetry }) {
   const parts = [{ text: PROMPT + (text ? `\nתיאור מהמשתמש: ${text}` : '') }];
   if (photo) parts.unshift({ inline_data: { mime_type: 'image/jpeg', data: await base64(photo) } });
-  try { return await ask(GEMINI_MODEL, key, parts, 25e3); } catch (e) {
-    if (!e[RETRY]) throw e;
-    onRetry?.();
-    return ask(GEMINI_FALLBACK, key, parts, 30e3);
+  const errors = [];
+  for (const { id, ms } of GEMINI_MODELS) {
+    if (errors.length) onRetry?.(errors.length + 1);
+    try { return await ask(id, key, parts, ms); } catch (e) {
+      if (!e[RETRY]) throw e;
+      errors.push(`${id}: ${e.code}`);
+      if (errors.length === GEMINI_MODELS.length) throw new Error(`${e.message} (${errors.join(', ')})`);
+    }
   }
 }
 
 export function parseEstimate(text) {
   let r;
-  try { r = JSON.parse(text); } catch { throw fail('ההערכה חזרה פגומה. אפשר לנסות שוב או להזין ידנית', true); }
+  try { r = JSON.parse(text); } catch { throw fail('ההערכה חזרה פגומה. אפשר לנסות שוב או להזין ידנית', 'פגום'); }
   const pos = (v) => { const n = parseFloat(String(v).replaceAll(',', '')); return n > 0 && n < 10000 ? Math.round(n) : 0; };
   const items = (Array.isArray(r?.items) ? r.items : []).map((i) => ({
     name: String(i.name ?? ''), grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat), fiber: pos(i.fiber) }));
@@ -82,7 +87,7 @@ export function parseEstimate(text) {
 /** בודק שהמפתח מתקבל, בלי לשלוח מידע ובלי לנצל מכסה של הערכות. */
 export async function checkKey(key) {
   let res;
-  try { res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20e3) }); }
+  try { res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS[0].id}`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20e3) }); }
   catch { throw new Error('אין חיבור לאינטרנט, אי אפשר לבדוק את המפתח כרגע'); }
   if (!res.ok) throw new Error([400, 401, 403].includes(res.status) ? 'גוגל לא קיבלה את המפתח. כדאי להעתיק אותו שוב' : `הבדיקה נכשלה (${res.status}). אפשר לנסות שוב`);
 }
