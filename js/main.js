@@ -81,14 +81,14 @@ async function start() {
   }
 
   const offStore = store.onChange(async (origin) => {
-    if (origin === 'user' || origin === 'import') {
+    if (['user', 'import', 'quiet'].includes(origin)) {
       local.dirty = true;
       await store.db.setLocal('dirty', true);
       clearTimeout(autoTimer);
       // כל עוד ההתחברות בתוקף, הסנכרון קורה לבד כמה שניות אחרי שינוי
       if (googleReady() && ctx.profile.email) autoTimer = setTimeout(() => { if (hasToken(active.id) && !syncing) doSync().catch((e) => toast(e.message)); }, 4000);
     }
-    if (!(origin === 'sync' && document.activeElement?.matches('input, textarea, select'))) render();
+    if (origin !== 'quiet' && !(origin === 'sync' && document.activeElement?.matches('input, textarea, select'))) render();
   });
   addEventListener('hashchange', render, abort);
   document.addEventListener('visibilitychange', () => {

@@ -3,7 +3,7 @@ import { addDays, today, relDay, fmtFull } from '../dates.js';
 import { previousSession, isRecord, bestByDay } from '../calc.js';
 import { CATEGORIES, CATEGORY_HE } from '../schema.js';
 import { lineChart } from '../charts.js';
-import { weekStrip, setText } from './shared.js';
+import { weekStrip, setText, setsText } from './shared.js';
 import { startRest } from '../rest.js';
 
 const catName = (c) => CATEGORY_HE[c] ?? c ?? 'כללי';
@@ -41,6 +41,55 @@ function pickExercise(ctx) {
   draw();
 }
 
+/** הזנה של אימון שכבר נעשה: קבוצת שריר, סימון התרגילים, ושמירה אחת לכולם. */
+function wholeWorkout(ctx) {
+  const { store, day } = ctx, last = new Map();
+  for (const s of store.list('set')) last.set(s.exerciseId, s.date);
+  const used = [...store.list('exercise')].sort((a, b) => (last.get(b.id) ?? '').localeCompare(last.get(a.id) ?? '') || a.name.localeCompare(b.name));
+  const cats = [...new Set(used.map((e) => e.category).filter(Boolean))];
+  if (!cats.length) return toast('קודם צריך להוסיף תרגיל אחד לפחות');
+  const rows = new Map(), box = h('div', { class: 'list' }), save = h('button', { class: 'btn primary wide' });
+  let cat = cats[0], all = false;
+  const chosen = () => [...rows.values()].filter((r) => r.check.checked);
+  const label = () => { const n = chosen().length; save.disabled = !n; save.textContent = n > 1 ? `שמירת ${n} תרגילים` : n ? 'שמירת תרגיל אחד' : 'סימון התרגילים שנעשו'; };
+  const row = (ex) => {
+    if (rows.has(ex.id)) return rows.get(ex.id);
+    const cardio = isCardio(ex), sets = store.setsOf(ex.id), prev = sets.filter((s) => s.date === sets.at(-1)?.date), from = prev.at(-1);
+    const small = (text, value) => { const el = input({ inputMode: 'decimal', value: value ?? '', ariaLabel: `${ex.name}, ${text}`, onfocus: () => el.select() }); return { el, box: h('label', null, h('small', null, text), el) }; };
+    const f = cardio ? [small('ק"מ', from?.distance), small('דקות', from?.seconds && Math.round(from.seconds / 60))]
+      : [small('סטים', prev.length > 1 ? prev.length : 3), small('חזרות', from?.reps ?? 12), small('ק"ג', from?.weight)];
+    const check = h('input', { type: 'checkbox', onchange: () => { fields.hidden = !check.checked; label(); } });
+    const fields = h('div', { class: 'whole-fields', hidden: true }, f.map((x) => x.box));
+    const read = () => {
+      const v = f.map((x) => readNum(x.el) ?? 0), bad = (why) => { f[0].el.focus(); throw new Error(`${ex.name}: ${why}`); };
+      if (v.some((x) => !(x >= 0 && x < 1000))) bad('ערך לא תקין');
+      if (cardio) return v[0] || v[1] ? [{ distance: v[0] || undefined, seconds: Math.round(v[1] * 60) || undefined }] : bad('צריך מרחק או זמן');
+      if (!(Number.isInteger(v[0]) && v[0] >= 1 && v[0] <= 20)) bad('מספר הסטים צריך להיות בין 1 ל-20');
+      if (!(Number.isInteger(v[1]) && v[1] >= 1)) bad('צריך מספר חזרות שלם');
+      return Array.from({ length: v[0] }, () => ({ reps: v[1], weight: v[2] || undefined }));
+    };
+    const r = { id: ex.id, check, read, el: h('div', { class: 'whole' }, h('label', { class: 'whole-name' }, check, h('b', { dir: 'auto' }, ex.name)), fields) };
+    rows.set(ex.id, r);
+    return r;
+  };
+  const draw = () => {
+    const list = used.filter((e) => e.category === cat), shown = all ? list : list.slice(0, 6);
+    box.replaceChildren(...shown.map((e) => row(e).el), ...(list.length > shown.length ? [button('עוד תרגילים', () => { all = true; draw(); }, { kind: 'quiet small' })] : []));
+    chips.forEach((c, i) => c.setAttribute('aria-pressed', String(cats[i] === cat)));
+  };
+  const chips = cats.map((c) => h('button', { type: 'button', class: 'chip', onclick: () => { cat = c; all = false; draw(); } }, catName(c)));
+  const d = sheet(`אימון שלם, ${relDay(day)}`, h('form', { onsubmit: guard(async (e) => {
+    e.preventDefault();
+    let order = Date.now();
+    const picked = chosen(), recs = picked.flatMap((r) => r.read().map((v) => ({ exerciseId: r.id, date: day, order: order++, ...v })));
+    if (!recs.length) return;
+    const saved = await store.saveAll('set', recs);
+    d.close();
+    toast(`נשמרו ${recs.length} סטים ב-${picked.length === 1 ? 'תרגיל אחד' : `${picked.length} תרגילים`}`, guard(() => store.removeAll('set', saved.map((s) => s.id))));
+  }) }, h('div', { class: 'chips' }, chips), box, save));
+  draw(); label();
+}
+
 export function trainView(ctx) {
   const { store, day, go, setDay } = ctx, sets = store.on('set', day);
   const groups = Map.groupBy ? Map.groupBy(sets, (s) => s.exerciseId) : sets.reduce((m, s) => m.set(s.exerciseId, [...(m.get(s.exerciseId) ?? []), s]), new Map());
@@ -49,9 +98,9 @@ export function trainView(ctx) {
   return [weekStrip(ctx),
     h('section', { class: 'card' }, h('h2', null, day === today() ? 'האימון של היום' : 'אימון'),
       groups.size ? h('div', { class: 'list' }, [...groups].map(([id, list]) => h('button', { type: 'button', class: 'line', onclick: () => go(`ex/${id}`) },
-        h('span', { class: 'grow' }, h('b', { dir: 'auto' }, nameOf(id)), h('small', null, list.map((s) => setText(s, isCardio(store.get('exercise', id)))).join(' | '))), icon('next'))))
+        h('span', { class: 'grow' }, h('b', { dir: 'auto' }, nameOf(id)), h('small', null, setsText(list, isCardio(store.get('exercise', id))))), icon('next'))))
         : h('p', { class: 'muted' }, 'עוד לא נרשמו תרגילים ביום הזה.'),
-      button('הוספת תרגיל', () => pickExercise(ctx), { kind: 'primary', ico: 'plus' })),
+      h('div', { class: 'row' }, button('הוספת תרגיל', () => pickExercise(ctx), { kind: 'primary', ico: 'plus' }), button('הזנת אימון שלם', () => wholeWorkout(ctx), { kind: 'quiet' }))),
     days.length > 0 && h('section', { class: 'card' }, h('h2', null, 'אימונים קודמים'), h('div', { class: 'list' }, days.map((d) => {
       const names = [...new Set(store.on('set', d).map((s) => s.exerciseId))].map(nameOf);
       return h('button', { type: 'button', class: 'line', onclick: () => { setDay(d); scrollTo(0, 0); } }, h('span', { class: 'grow' }, h('b', null, relDay(d)), h('small', { dir: 'auto' }, names.join(', '))), icon('next'));
@@ -83,6 +132,15 @@ export function exerciseView(ctx, id) {
   if (!ex) return [h('section', { class: 'card' }, h('p', null, 'התרגיל לא נמצא.'), button('חזרה', () => go('train')))];
   const cardio = isCardio(ex), all = store.setsOf(id), now = all.filter((s) => s.date === day), prev = previousSession(all, day);
   const f = setInputs(now.at(-1) ?? prev?.sets.at(-1), cardio), note = input({ dir: 'auto', placeholder: 'הערה לסט (לא חובה)', ariaLabel: 'הערה לסט' });
+  let count = Math.min(5, Math.max(1, store.setting('setsAtOnce', 3)));
+  const save = h('button', { class: 'btn primary wide' });
+  const picks = [1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', onclick: guard(async () => { count = n; label(); await store.commit('setting', [{ id: 'setsAtOnce', value: String(n), updatedAt: new Date().toISOString() }], 'quiet'); }) }, n));
+  const counter = h('div', { class: 'counter', role: 'group', ariaLabel: 'כמה סטים לשמור' }, h('span', null, 'סטים'), h('div', { class: 'seg' }, picks));
+  const label = () => {
+    picks.forEach((b, i) => b.setAttribute('aria-pressed', String(i + 1 === count)));
+    save.textContent = cardio ? 'שמירה' : count > 1 ? `שמירת ${count} סטים` : `שמירת סט ${now.length + 1}`;
+  };
+  label();
   const every = bestByDay(all, cardio ? 'distance' : 'weight'), year = every.filter((b) => b.date >= addDays(today(), -365));
   const best = year.length >= 5 ? year : every; // השנה האחרונה, או הכול כשיש מעט אימונים
   const past = [...new Set(all.map((s) => s.date))].filter((d) => d !== day).reverse();
@@ -100,15 +158,17 @@ export function exerciseView(ctx, id) {
     h('div', { class: 'title' }, iconButton('back', 'חזרה לאימון', () => go('train')), h('div', { class: 'grow' }, h('h1', { dir: 'auto' }, ex.name), h('small', null, `${catName(ex.category)} · ${relDay(day)}`)), iconButton('pen', 'עריכת התרגיל', () => exerciseForm(ctx, ex))),
     ex.note && h('p', { class: 'muted', dir: 'auto' }, ex.note),
     h('section', { class: 'card' },
-      h('p', null, prev ? `בפעם הקודמת, ${fmtFull(prev.date)}: ${prev.sets.map((s) => setText(s, cardio)).join(' | ')}` : 'זו הפעם הראשונה בתרגיל הזה.',
+      h('p', null, prev ? `בפעם הקודמת, ${fmtFull(prev.date)}: ${setsText(prev.sets, cardio)}` : 'זו הפעם הראשונה בתרגיל הזה.',
         prev?.sets.some((s) => s.note) && ` (${prev.sets.map((s) => s.note).filter(Boolean).join(', ')})`),
       h('form', { onsubmit: guard(async (e) => {
         e.preventDefault();
         const v = f.read();
         if (!v) return;
-        await store.save('set', { exerciseId: id, date: day, order: Date.now(), ...v, note: note.value.trim() });
-        if (day === today()) startRest(store.setting('restSeconds', 60));
-      }) }, f.el, note, h('button', { class: 'btn primary wide' }, `שמירת סט ${now.length + 1}`)),
+        const n = cardio ? 1 : count, order = Date.now(), text = note.value.trim();
+        const saved = await store.saveAll('set', Array.from({ length: n }, (_, i) => ({ exerciseId: id, date: day, order: order + i, ...v, note: i ? '' : text })));
+        if (n > 1) toast(`נשמרו ${n} סטים`, guard(() => store.removeAll('set', saved.map((s) => s.id))));
+        else if (day === today()) startRest(store.setting('restSeconds', 60));
+      }) }, f.el, !cardio && counter, note, save),
       now.length > 0 && h('div', { class: 'list' }, now.map(line))),
     best.length > 1 && h('section', { class: 'card' }, h('h2', null, `${cardio ? 'המרחק הארוך' : 'המשקל הגבוה'} בכל אימון${best === year ? ', בשנה האחרונה' : ''}`),
       lineChart({ line: best, dots: best, unit: cardio ? 'ק"מ' : 'ק"ג', label: `${ex.name}: מ-${num(best[0].value)} ל-${num(best.at(-1).value)}`, height: 180 })),

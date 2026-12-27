@@ -25,7 +25,7 @@ export function weekStrip({ store, day, setDay }) {
         ariaLabel: `${fmtDay(d)}${w ? ', נרשם משקל' : ''}${t ? ', היה אימון' : ''}`, ariaPressed: String(d === day) },
         h('span', null, letter), berry(w, t), h('b', null, parse(d).getDate()));
     })),
-    h('p', { class: 'week-key' }, 'גרגר מלא: נרשם משקל. עלה: היה אימון.'));
+    store.list('weight').length < 7 && h('p', { class: 'week-key' }, 'גרגר מלא: נרשם משקל. עלה: היה אימון.'));
 }
 
 export function weightSheet({ store }, date, rec) {
@@ -43,13 +43,23 @@ export function weightSheet({ store }, date, rec) {
       rec && button('מחיקה', guard(async () => { await store.remove('weight', rec.id); d.close(); toast('השקילה נמחקה', guard(() => store.save('weight', rec))); }), { kind: 'quiet danger-text' }))));
 }
 
-export function meter(label, value, target, unit) {
+export function meter(label, value, target) {
   const over = value > target;
   return h('div', { class: `meter${over ? ' over' : ''}` },
-    h('div', { class: 'meter-top' }, h('span', null, label), h('span', null, `${Math.round(value).toLocaleString('he-IL')} מתוך ${target.toLocaleString('he-IL')} ${unit}`)),
+    h('div', { class: 'meter-top' }, h('span', null, label), h('span', { dir: 'ltr' }, `${Math.round(value).toLocaleString('he-IL')} / ${target.toLocaleString('he-IL')}`)),
     h('div', { class: 'track' }, h('i', { style: `width:${Math.min(100, (value / target) * 100)}%` })));
 }
 
 export const setText = (s, cardio) => cardio
   ? [s.distance && `${s.distance.toLocaleString('he-IL')} ק"מ`, s.seconds && `${Math.floor(s.seconds / 60)}:${String(s.seconds % 60).padStart(2, '0')} דק'`].filter(Boolean).join(' · ')
   : `${(s.weight ?? 0).toLocaleString('he-IL')} ק"ג × ${s.reps ?? 0}`;
+
+/** סטים זהים ברצף מוצגים יחד: "3 סטים, 35 ק"ג × 12". */
+export function setsText(sets, cardio) {
+  const out = [];
+  for (const s of sets) {
+    const text = setText(s, cardio);
+    if (out.at(-1)?.text === text) out.at(-1).n++; else out.push({ text, n: 1 });
+  }
+  return out.map((x) => (x.n > 1 ? `${x.n} סטים, ${x.text}` : x.text)).join(' | ');
+}

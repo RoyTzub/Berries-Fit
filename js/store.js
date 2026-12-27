@@ -33,6 +33,16 @@ export function createStore(db) {
       await commit(type, [full], 'user');
       return full;
     },
+    /** שומר כמה רשומות יחד: או שכולן נשמרות או שאף אחת. */
+    async saveAll(type, recs) {
+      const updatedAt = new Date().toISOString(), full = recs.map((r) => ({ ...r, id: r.id ?? crypto.randomUUID(), updatedAt }));
+      await commit(type, full, 'user');
+      return full;
+    },
+    async removeAll(type, ids) {
+      const updatedAt = new Date().toISOString();
+      await commit(type, ids.map((id) => maps[type].get(id)).filter(Boolean).map((r) => ({ ...r, deleted: true, updatedAt })), 'user');
+    },
     async remove(type, id) {
       const r = maps[type].get(id);
       if (r) await commit(type, [{ ...r, deleted: true, updatedAt: new Date().toISOString() }], 'user');

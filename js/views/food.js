@@ -4,7 +4,7 @@ import { dailyTarget, periodIntake, weekAverage } from '../calc.js';
 import { estimateMeal, shrink } from '../gemini.js';
 import { weekStrip, meter } from './shared.js';
 
-const MACROS = [['kcal', 'קלוריות'], ['protein', 'חלבון (ג)'], ['fat', 'שומן (ג)'], ['carbs', 'פחמימות (ג)'], ['fiber', 'סיבים (ג)']];
+const MACROS = [['kcal', 'קלוריות'], ['protein', 'חלבון'], ['fat', 'שומן'], ['carbs', 'פחמימות'], ['fiber', 'סיבים']];
 
 const PERIODS = [['day', 'יום'], ['week', 'שבוע'], ['month', 'חודש']];
 let period = 'day';
@@ -16,8 +16,10 @@ export function photoPicker(ctx, label, camera, kind = 'quiet') {
     if (f) mealSheet(ctx, { photo: await shrink(f) });
   }) });
   if (camera) file.setAttribute('capture', 'environment');
-  return h('span', { class: 'pick' }, file, button(label, () => file.click(), { kind, ico: camera ? 'camera' : 'image' }));
+  return h('span', { class: 'pick' }, file, button(label, () => file.click(), { kind: `${kind} small`, ico: camera ? 'camera' : 'image' }));
 }
+
+export const writeButton = (ctx) => button('כתיבה', guard(() => mealSheet(ctx, {})), { kind: 'quiet small', ico: 'pen' });
 
 async function deleteMeal(store, meal) {
   await store.remove('meal', meal.id);
@@ -31,15 +33,17 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
   const [key, saved] = await Promise.all([store.db.local('geminiKey'), rec && store.db.photo(rec.id)]);
   const pic = photo ?? saved;
   let items = [];
-  const name = input({ value: src.name ?? '', placeholder: 'למשל: חזה עוף עם אורז', required: true });
-  const time = input({ type: 'time', value: rec?.time ?? nowTime() });
-  const note = h('textarea', { rows: 2, value: src.note ?? '' });
-  const boxes = Object.fromEntries(MACROS.map(([k]) => [k, numInput(src[k])]));
+  const name = input({ value: src.name ?? '', placeholder: 'שם הארוחה', ariaLabel: 'שם הארוחה' });
+  const time = input({ type: 'time', value: rec?.time ?? nowTime(), ariaLabel: 'שעה' });
+  const write = !photo && !rec && !preset; // ארוחה שנכתבת במילים: התיאור למעלה והוא העיקר
+  let typed = false, autoName = null;
+  const note = h('textarea', { rows: write ? 3 : 1, value: src.note ?? '', placeholder: write ? 'למשל: 2 ביצים, פרוסת לחם מלא וסלט עם כף שמן' : '', oninput: () => { typed = true; } });
+  const boxes = Object.fromEntries(MACROS.map(([k, label]) => [k, numInput(src[k], { ariaLabel: k === 'kcal' ? 'קלוריות' : `${label}, גרמים` })]));
   const list = h('div', { class: 'items' }), status = h('p', { class: 'muted', role: 'status' });
 
   const recount = () => {
     for (const [k] of MACROS) boxes[k].value = Math.round(items.reduce((s, i) => s + i[k], 0));
-    note.value = items.map((i) => `${i.name} ${i.grams} ג`).join(', ');
+    if (!typed) note.value = items.map((i) => `${i.name} ${i.grams} ג`).join(', ');
   };
   const drawItems = () => list.replaceChildren(...items.map((it, idx) => {
     const kcal = h('span', null, `${num(it.kcal, 0)} קק"ל`), base = { ...it };
@@ -54,17 +58,18 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
   }));
 
   const estimate = guard(async () => {
-    const text = [name.value.trim(), note.value.trim()].filter(Boolean).join('. ');
-    if (!photo && !text) return toast('צריך לכתוב מה אכלת');
+    const text = (write && note.value.trim() ? [note.value.trim()] : [name.value.trim(), note.value.trim()]).filter(Boolean).join('. ');
+    if (!photo && !text) { note.focus(); return toast('צריך לכתוב מה אכלת'); }
     ask.disabled = true; status.textContent = 'מעריך את הארוחה, זה לוקח כמה שניות…';
     try {
       const r = await estimateMeal({ key, photo: pic, text, onRetry: (n) => { status.textContent = `לא התקבלה תשובה טובה, ניסיון ${n} מתוך 3…`; } });
-      items = r.items; name.value ||= r.name; recount(); drawItems();
+      items = r.items; if (!name.value.trim() || name.value === autoName) name.value = autoName = r.name; recount(); drawItems();
       status.textContent = `זו הערכה. ${r.comment}`;
+      if (write) { note.rows = 2; d.querySelector('.save').className = 'btn primary save'; ask.className = 'btn quiet small'; ask.textContent = 'חישוב מחדש'; }
     } catch (e) { status.textContent = `${e.message}${photo ? ' התמונה תישמר עם הארוחה.' : ''}`; } finally { ask.disabled = false; }
   });
-  const ask = key ? button(photo ? 'הערכה מחדש' : 'הערכת קלוריות לפי התיאור', estimate, { kind: 'quiet' })
-    : button('הפעלת הערכה אוטומטית', () => { d.close(); go('profile'); }, { kind: 'quiet' });
+  const ask = key ? button(write ? 'חישוב הערכים' : photo ? 'הערכה מחדש' : 'חישוב לפי הפירוט', estimate, { kind: write ? 'primary' : 'quiet small' })
+    : button('חיבור Gemini', () => { d.close(); go('profile'); }, { kind: 'quiet small' });
 
   const submit = guard(async (e) => {
     e.preventDefault();
@@ -75,19 +80,20 @@ export async function mealSheet({ store, day, go }, { rec, photo, preset }) {
       vals[k] = v;
     }
     if (vals.kcal === undefined) return toast('חסר מספר הקלוריות');
-    const m = await store.save('meal', { ...rec, date: rec?.date ?? day, time: time.value, name: name.value.trim(), note: note.value.trim(), ...vals });
+    const m = await store.save('meal', { ...rec, date: rec?.date ?? day, time: time.value, name: name.value.trim() || note.value.trim().slice(0, 40) || 'ארוחה', note: note.value.trim(), ...vals });
     d.close();
     if (photo) await store.db.setPhoto(m.id, photo).then(() => store.commit('meal', [m], 'photo'));
   });
   const url = pic && URL.createObjectURL(pic);
   const d = sheet(rec ? 'עריכת ארוחה' : 'ארוחה חדשה', h('form', { onsubmit: submit },
-    url && h('img', { src: url, class: 'meal-photo', alt: 'תמונת הארוחה' }),
-    !key && h('p', { class: 'muted' }, 'הערכת קלוריות מתמונה או מתיאור דורשת מפתח Gemini חינמי. בינתיים אפשר להזין ידנית.'),
-    field('שם הארוחה', name), status, list, ask,
-    h('div', { class: 'grid2' }, MACROS.map(([k, label]) => field(label, boxes[k]))),
-    field('פירוט', note), field('שעה', time),
-    h('div', { class: 'row' }, h('button', { class: 'btn primary' }, 'שמירה'),
-      rec && button('מחיקת הארוחה', guard(async () => { d.close(); await deleteMeal(store, rec); }), { kind: 'quiet danger-text' }))));
+    write && [field('מה אכלתי?', note), ask],
+    !key && h('p', { class: 'muted' }, 'חישוב אוטומטי דורש חיבור ל-Gemini. בינתיים אפשר להזין ערכים ידנית.'),
+    h('div', { class: 'meal-head' }, url && h('img', { src: url, class: 'meal-photo', alt: 'תמונת הארוחה' }), name, time),
+    h('div', { class: 'macros' }, MACROS.map(([k, label]) => h('label', null, h('span', null, label), boxes[k]))),
+    status, list,
+    !write && field('פירוט', note),
+    h('div', { class: 'row meal-actions' }, h('button', { class: `btn ${write && key ? 'quiet' : 'primary'} save` }, 'שמירה'), !write && ask,
+      rec && button('מחיקה', guard(async () => { d.close(); await deleteMeal(store, rec); }), { kind: 'quiet small danger-text' }))));
   d.addEventListener('close', () => url && URL.revokeObjectURL(url));
   if (photo && key) estimate();
 }
@@ -102,17 +108,17 @@ export function foodView(ctx) {
   for (const m of [...store.list('meal')].reverse()) { if (recent.size >= 8) break; if (!recent.has(m.name)) recent.set(m.name, m); }
 
   return [weekStrip(ctx),
-    h('section', { class: 'card' }, h('h2', null, 'יעד מול צריכה'),
+    h('section', { class: 'card', ariaLabel: 'יעד מול צריכה' },
       h('div', { class: 'seg' }, PERIODS.map(([k, label]) => h('button', { type: 'button', ariaPressed: String(period === k), onclick: () => { period = k; ctx.rerender(); } }, label))),
       !one && h('p', { class: 'muted' }, `${fmtShort(t.from)} עד ${fmtShort(t.to)}`),
       t.target ? [
         h('p', { class: 'big' }, h('b', null, num(Math.abs(left), 0)), h('span', null, left >= 0 ? 'קלוריות נשארו' : 'קלוריות מעל היעד')),
-        meter('קלוריות', sum.kcal, t.target.kcal, 'קק"ל'), t.target.protein > 0 && meter('חלבון', sum.protein, t.target.protein, 'ג'),
+        h('div', { class: 'grid2' }, meter('קלוריות', sum.kcal, t.target.kcal), t.target.protein > 0 && meter('חלבון (ג)', sum.protein, t.target.protein)),
       ] : [h('p', null, `נצרכו ${num(sum.kcal, 0)} קלוריות ו-${num(sum.protein, 0)} ג חלבון. כדי לראות יעד צריך למלא פרופיל.`), button('מילוי הפרופיל', () => ctx.go('profile'), { kind: 'quiet' })],
       h('p', null, `שומן ${num(sum.fat, 0)} ג, פחמימות ${num(sum.carbs, 0)} ג, סיבים ${num(sum.fiber, 0)} ג`),
       !one && t.average && h('p', null, `ממוצע ליום: ${num(t.average.kcal, 0)} קלוריות ו-${num(t.average.protein, 0)} ג חלבון`, target && `. היעד ליום: ${num(target.kcal, 0)}${target.protein ? ` ו-${target.protein} ג` : ''}`, '.'),
       !one && t.logged < t.elapsed && h('p', { class: 'muted' }, `נרשמו ארוחות ב-${t.logged} מתוך ${t.elapsed} ימים. ימים בלי רישום לא נכנסים לממוצע, והצריכה האמיתית כנראה גבוהה יותר.`),
-      h('div', { class: 'row' }, photoPicker(ctx, 'צילום', true, 'primary'), photoPicker(ctx, 'מהגלריה', false), button('בלי תמונה', guard(() => mealSheet(ctx, {})), { kind: 'quiet', ico: 'pen' }))),
+      h('div', { class: 'row' }, photoPicker(ctx, 'צילום', true, 'primary'), photoPicker(ctx, 'גלריה', false), writeButton(ctx))),
     h('section', { class: 'card' }, h('h2', null, day === today() ? 'הארוחות של היום' : 'ארוחות'),
       meals.length ? h('div', { class: 'list' }, meals.map((m) => {
         const thumb = h('span', { class: 'thumb' }, icon('food'));
